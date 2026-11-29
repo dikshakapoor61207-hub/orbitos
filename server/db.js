@@ -97,7 +97,7 @@ function seedDemoUser() {
     db.run(
       `INSERT INTO users (name, email, password_hash, active_preset, streak_count, focus_minutes_today, last_active_date)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ['Arjun Malik', demoEmail, hash, 'engineering-dsa', 5, 50, today],
+      ['DEMO', demoEmail, hash, 'engineering-dsa', 5, 50, today],
       function (insertErr) {
         if (insertErr) return;
 
