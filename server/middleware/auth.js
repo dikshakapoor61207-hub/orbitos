@@ -1,0 +1,22 @@
+const jwt = require('jsonwebtoken');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'orbitos_secret_key';
+
+function authenticateToken(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+
+  if (!token) {
+    return res.status(401).json({ error: 'Please log in first' });
+  }
+
+  jwt.verify(token, JWT_SECRET, (err, decoded) => {
+    if (err) {
+      return res.status(403).json({ error: 'Session expired. Please log in again.' });
+    }
+    req.user = decoded;
+    next();
+  });
+}
+
+module.exports = { authenticateToken, JWT_SECRET };
