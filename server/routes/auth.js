@@ -2,39 +2,36 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
-const { authenticateToken, JWT_SECRET } = require('../middleware/auth');
 const { STARTER_PRESETS } = require('../data/presets');
+const { authenticateToken, JWT_SECRET } = require('../middleware/auth');
 
 const router = express.Router();
 
-function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
+// Strict validation: valid email format ending strictly in .com
+const COM_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.com$/;
 
-function applyPresetForNewUser(userId, presetId, doneCallback) {
+function applyStarterPresetToUser(userId, presetId, callback) {
   const preset = STARTER_PRESETS.find((p) => p.id === presetId) || STARTER_PRESETS[0];
-  const today = new Date().toISOString().split('T')[0];
-
   db.serialize(() => {
     const slotStmt = db.prepare(
       'INSERT INTO timetable_slots (user_id, day_of_week, start_time, end_time, title, category) VALUES (?, ?, ?, ?, ?, ?)'
     );
     preset.slots.forEach((s) => {
-      slotStmt.run([userId, s.day_of_week, s.start_time, s.end_time, s.title, s.category]);
+      slotStmt.run(userId, s.day_of_week, s.start_time, s.end_time, s.title, s.category);
     });
     slotStmt.finalize();
 
     const goalStmt = db.prepare(
-      'INSERT INTO tasks_goals (user_id, title, target_count, completed_count, due_date, is_completed) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT INTO tasks_goals (user_id, title, target_count, completed_count, is_completed) VALUES (?, ?, ?, 0, 0)'
     );
     preset.goals.forEach((g) => {
-      goalStmt.run([userId, g.title, g.target_count, 0, today, 0]);
+      goalStmt.run(userId, g.title, g.target_count);
     });
-    goalStmt.finalize(doneCallback);
+    goalStmt.finalize(callback);
   });
 }
 
-// register new user (case-sensitive email and unique username)
+// POST /api/auth/register — Creates account ONLY (does not auto-login)
 router.post('/register', (req, res) => {
   const rawName = (req.body.name || '').trim();
   const rawEmail = (req.body.email || '').trim();
@@ -44,19 +41,21 @@ router.post('/register', (req, res) => {
   if (!rawName || !rawEmail || !password) {
     return res.status(400).json({ error: 'All fields are required' });
   }
-  if (!isValidEmail(rawEmail)) {
-    return res.status(400).json({ error: 'Enter a valid email address' });
+
+  if (!COM_EMAIL_REGEX.test(rawEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address ending with .com' });
   }
+
   if (password.trim().length < 4) {
     return res.status(400).json({ error: 'Password must be at least 4 characters' });
   }
 
-  // check if username or email is already taken
+  // Enforce unique username and exact case-sensitive email
   db.get(
     'SELECT id, name, email FROM users WHERE name = ? OR email = ?',
     [rawName, rawEmail],
-    (checkErr, existing) => {
-      if (checkErr) return res.status(500).json({ error: checkErr.message });
+    (err, existing) => {
+      if (err) return res.status(500).json({ error: err.message });
       if (existing) {
         if (existing.name === rawName) {
           return res.status(409).json({ error: 'Username already taken' });
@@ -65,28 +64,17 @@ router.post('/register', (req, res) => {
       }
 
       const passwordHash = bcrypt.hashSync(password, 10);
-      const today = new Date().toISOString().split('T')[0];
-
       db.run(
-        `INSERT INTO users (name, email, password_hash, active_preset, streak_count, focus_minutes_today, last_active_date)
-         VALUES (?, ?, ?, ?, 1, 0, ?)`,
-        [rawName, rawEmail, passwordHash, chosenPreset, today],
-        function (err) {
-          if (err) return res.status(500).json({ error: err.message });
+        'INSERT INTO users (name, email, password_hash, active_preset) VALUES (?, ?, ?, ?)',
+        [rawName, rawEmail, passwordHash, chosenPreset],
+        function (insErr) {
+          if (insErr) return res.status(500).json({ error: insErr.message });
+          const newUserId = this.lastID;
 
-          const userId = this.lastID;
-          applyPresetForNewUser(userId, chosenPreset, () => {
-            const token = jwt.sign({ id: userId, email: rawEmail }, JWT_SECRET, { expiresIn: '7d' });
+          applyStarterPresetToUser(newUserId, chosenPreset, () => {
             res.status(201).json({
-              token,
-              user: {
-                id: userId,
-                name: rawName,
-                email: rawEmail,
-                active_preset: chosenPreset,
-                streak_count: 1,
-                focus_minutes_today: 0
-              }
+              message: 'Registration successful! Please log in with your credentials.',
+              user: { id: newUserId, name: rawName, email: rawEmail },
             });
           });
         }
@@ -95,13 +83,17 @@ router.post('/register', (req, res) => {
   );
 });
 
-// login user (strict case-sensitive email match)
+// POST /api/auth/login — Strict case-sensitive email & .com check
 router.post('/login', (req, res) => {
   const rawEmail = (req.body.email || '').trim();
   const password = req.body.password || '';
 
   if (!rawEmail || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
+  }
+
+  if (!COM_EMAIL_REGEX.test(rawEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address ending with .com' });
   }
 
   db.get('SELECT * FROM users WHERE email = ?', [rawEmail], (err, user) => {
@@ -119,18 +111,18 @@ router.post('/login', (req, res) => {
         email: user.email,
         active_preset: user.active_preset,
         streak_count: user.streak_count,
-        focus_minutes_today: user.focus_minutes_today
-      }
+        focus_minutes_today: user.focus_minutes_today,
+      },
     });
   });
 });
 
-// demo quick login
+// POST /api/auth/demo — Instant demo login (demo@orbitos.com)
 router.post('/demo', (req, res) => {
-  db.get('SELECT * FROM users WHERE email = ?', ['demo@orbitos.app'], (err, user) => {
-    if (err) return res.status(500).json({ error: err.message });
-    if (!user) return res.status(404).json({ error: 'Demo account not found' });
-
+  db.get('SELECT * FROM users WHERE email = ?', ['demo@orbitos.com'], (err, user) => {
+    if (err || !user) {
+      return res.status(404).json({ error: 'Demo user not found' });
+    }
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
     res.json({
       token,
@@ -140,21 +132,20 @@ router.post('/demo', (req, res) => {
         email: user.email,
         active_preset: user.active_preset,
         streak_count: user.streak_count,
-        focus_minutes_today: user.focus_minutes_today
-      }
+        focus_minutes_today: user.focus_minutes_today,
+      },
     });
   });
 });
 
-// get logged-in user details
+// GET /api/auth/me
 router.get('/me', authenticateToken, (req, res) => {
   db.get(
-    'SELECT id, name, email, active_preset, streak_count, focus_minutes_today, last_active_date FROM users WHERE id = ?',
+    'SELECT id, name, email, active_preset, streak_count, focus_minutes_today FROM users WHERE id = ?',
     [req.user.id],
     (err, user) => {
-      if (err) return res.status(500).json({ error: err.message });
-      if (!user) return res.status(404).json({ error: 'User not found' });
-      res.json(user);
+      if (err || !user) return res.status(404).json({ error: 'User not found' });
+      res.json({ user });
     }
   );
 });
