@@ -43,7 +43,6 @@ export default function AuthPage({ theme, onToggleTheme }) {
           method: 'POST',
           body: { name: name.trim(), email: trimmedEmail, password, presetId },
         });
-        // Switch to Login tab instead of redirecting to Dashboard
         setIsLogin(true);
         setPassword('');
         setSuccessMsg('Registration successful! Please log in with your email and password.');
