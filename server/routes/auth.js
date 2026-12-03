@@ -7,7 +7,6 @@ const { authenticateToken, JWT_SECRET } = require('../middleware/auth');
 
 const router = express.Router();
 
-
 const COM_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.com$/;
 
 function applyStarterPresetToUser(userId, presetId, callback) {
@@ -134,7 +133,6 @@ router.post('/demo', (req, res) => {
   });
 });
 
-// GET /api/auth/me
 router.get('/me', authenticateToken, (req, res) => {
   db.get(
     'SELECT id, name, email, active_preset, streak_count, focus_minutes_today FROM users WHERE id = ?',
@@ -147,3 +145,4 @@ router.get('/me', authenticateToken, (req, res) => {
 });
 
 module.exports = router;
+\
