@@ -1,163 +1,177 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { apiRequest } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../utils/api';
 
-const BREATH_STEPS = ['Inhale', 'Hold', 'Exhale', 'Rest'];
+const PRESET_DURATIONS = [
+  { label: '15m', mins: 15 },
+  { label: '25m', mins: 25 },
+  { label: '45m', mins: 45 },
+  { label: '50m', mins: 50 },
+  { label: '5m Break', mins: 5 },
+];
+
+const BREATH_PHASES = ['Inhale', 'Hold', 'Exhale', 'Rest'];
 
 export default function FocusClock({ onNotify }) {
   const location = useLocation();
-  const { reloadUser } = useAuth();
+  const { updateUser } = useAuth();
 
-  const initialTitle = location.state?.taskTitle || 'Study Session';
-  const initialMins = location.state?.minutes || 25;
-
-  const [mode, setMode] = useState('focus');
-  const [sessionTitle, setSessionTitle] = useState(initialTitle);
-  const [totalMinutes, setTotalMinutes] = useState(initialMins);
-  const [secondsLeft, setSecondsLeft] = useState(initialMins * 60);
+  const [mode, setMode] = useState('timer');
+  const [sessionTitle, setSessionTitle] = useState(
+    location.state?.taskTitle || 'Focused Study Session'
+  );
+  const [selectedMins, setSelectedMins] = useState(25);
+  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [isRunning, setIsRunning] = useState(false);
 
-  // Breathing break state
-  const [calmActive, setCalmActive] = useState(false);
-  const [stepIdx, setStepIdx] = useState(0);
-  const [stepSec, setStepSec] = useState(4);
-
-  const timerRef = useRef(null);
+  const [breathRunning, setBreathRunning] = useState(false);
+  const [phaseIndex, setPhaseIndex] = useState(0);
+  const [phaseSec, setPhaseSec] = useState(4);
 
   useEffect(() => {
     if (!isRunning) return;
-    timerRef.current = setInterval(() => {
+    const interval = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
-          clearInterval(timerRef.current);
           setIsRunning(false);
-          if ('Notification' in window && Notification.permission === 'granted') {
-            new Notification('OrbitOS Timer Done', { body: `Finished: ${sessionTitle}` });
-          }
-          onNotify(`Timer finished (${totalMinutes} mins logged)`);
           apiRequest('/presets/focus-log', {
             method: 'POST',
-            body: JSON.stringify({ minutes: totalMinutes })
-          }).then(() => reloadUser()).catch(() => {});
-          return 0;
+            body: { minutes: selectedMins },
+          })
+            .then((res) => {
+              updateUser({ focus_minutes_today: res.focus_minutes_today });
+              onNotify(`Session complete! +${selectedMins} mins logged.`);
+            })
+            .catch(() => {});
+          return selectedMins * 60;
         }
         return prev - 1;
       });
     }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [isRunning, sessionTitle, totalMinutes, onNotify, reloadUser]);
+
+    return () => clearInterval(interval);
+  }, [isRunning, selectedMins]);
 
   useEffect(() => {
-    if (!calmActive) return;
-    const interval = setInterval(() => {
-      setStepSec((prev) => {
+    if (!breathRunning) return;
+    const bTimer = setInterval(() => {
+      setPhaseSec((prev) => {
         if (prev <= 1) {
-          setStepIdx((idx) => (idx + 1) % BREATH_STEPS.length);
+          setPhaseIndex((p) => (p + 1) % 4);
           return 4;
         }
         return prev - 1;
       });
     }, 1000);
-    return () => clearInterval(interval);
-  }, [calmActive]);
 
-  function selectPresetTime(mins) {
+    return () => clearInterval(bTimer);
+  }, [breathRunning]);
+
+  const selectDuration = (mins) => {
     setIsRunning(false);
-    setTotalMinutes(mins);
+    setSelectedMins(mins);
     setSecondsLeft(mins * 60);
-  }
+  };
 
-  const minsDisplay = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const secsDisplay = String(secondsLeft % 60).padStart(2, '0');
-  const breathPct = ((4 - stepSec + 1) / 4) * 100;
+  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const ss = String(secondsLeft % 60).padStart(2, '0');
 
   return (
     <div className="page-container">
-      <div className="focus-header">
-        <h1>Focus Timer &amp; Breathing Break</h1>
-        <div className="mode-toggle">
+      <div className="page-header-row">
+        <div>
+          <h2>Focus Timer &amp; Breathing Break</h2>
+          <p>Stay focused on one subject at a time and track your study minutes.</p>
+        </div>
+
+        <div className="filter-pills">
           <button
-            className={mode === 'focus' ? 'tab-btn active' : 'tab-btn'}
-            onClick={() => { setMode('focus'); setCalmActive(false); }}
+            className={`filter-pill ${mode === 'timer' ? 'active' : ''}`}
+            onClick={() => setMode('timer')}
           >
             Focus Timer
           </button>
           <button
-            className={mode === 'calm' ? 'tab-btn active' : 'tab-btn'}
-            onClick={() => { setMode('calm'); setIsRunning(false); }}
+            className={`filter-pill ${mode === 'breathe' ? 'active' : ''}`}
+            onClick={() => setMode('breathe')}
           >
             Breathing Break
           </button>
         </div>
       </div>
 
-      {mode === 'focus' ? (
-        <div className="card clock-panel">
+      {mode === 'timer' ? (
+        <div className="card focus-card">
           <input
             type="text"
-            className="session-title-input"
             value={sessionTitle}
             onChange={(e) => setSessionTitle(e.target.value)}
-            placeholder="Session name"
+            style={{ textAlign: 'center', fontWeight: 700 }}
           />
 
-          <div className="timer-digits">
-            {minsDisplay}:{secsDisplay}
+          <div className="timer-display">
+            {mm}:{ss}
           </div>
 
-          <div className="preset-chips">
-            {[15, 25, 45, 50, 5].map((m) => (
+          <div className="chip-row">
+            {PRESET_DURATIONS.map((item) => (
               <button
-                key={m}
-                className={totalMinutes === m ? 'chip active' : 'chip'}
-                onClick={() => selectPresetTime(m)}
+                key={item.label}
+                className={`filter-pill ${selectedMins === item.mins ? 'active' : ''}`}
+                onClick={() => selectDuration(item.mins)}
               >
-                {m === 5 ? '5m Break' : `${m}m`}
+                {item.label}
               </button>
             ))}
           </div>
 
-          <div className="clock-controls">
-            <button className="btn-primary" onClick={() => setIsRunning((r) => !r)}>
+          <div className="timer-controls">
+            <button
+              className="btn btn-primary"
+              onClick={() => setIsRunning((r) => !r)}
+            >
               {isRunning ? 'Pause' : 'Start Timer'}
             </button>
             <button
-              className="btn-ghost"
-              onClick={() => { setIsRunning(false); setSecondsLeft(totalMinutes * 60); }}
+              className="btn btn-secondary"
+              onClick={() => {
+                setIsRunning(false);
+                setSecondsLeft(selectedMins * 60);
+              }}
             >
               Reset
             </button>
           </div>
+
+          <p className="sub-muted">Completed sessions automatically log to your daily total.</p>
         </div>
       ) : (
-        <div className="card calm-panel">
-          <h2>Breathing Break</h2>
-          <p className="muted-text">
-            Follow the 4-second inhale, hold, and exhale cycle.
-          </p>
+        <div className="card focus-card">
+          <h3>4-4-4 Breathing Break</h3>
+          <p className="sub-muted">Follow the 4-second rhythm between study sessions.</p>
 
-          <div className="breath-box">
-            <div className="breath-phase-label">{calmActive ? BREATH_STEPS[stepIdx] : 'Ready'}</div>
-            <div className="breath-sec">{calmActive ? `${stepSec}s` : '4s'}</div>
-            <div className="main-progress-bar">
-              <div
-                className="main-progress-fill"
-                style={{ width: calmActive ? `${breathPct}%` : '0%' }}
-              />
-            </div>
+          <div className="breath-circle">
+            <div className="breath-phase">{BREATH_PHASES[phaseIndex]}</div>
+            <div className="breath-sec">{phaseSec}s</div>
           </div>
 
-          <div className="clock-controls">
+          <div className="timer-controls">
             <button
-              className="btn-primary"
+              className="btn btn-primary"
+              onClick={() => setBreathRunning((r) => !r)}
+            >
+              {breathRunning ? 'Pause' : 'Start Breathing'}
+            </button>
+            <button
+              className="btn btn-secondary"
               onClick={() => {
-                setCalmActive((a) => !a);
-                setStepIdx(0);
-                setStepSec(4);
+                setBreathRunning(false);
+                setPhaseIndex(0);
+                setPhaseSec(4);
               }}
             >
-              {calmActive ? 'Stop' : 'Start Breathing'}
+              Reset
             </button>
           </div>
         </div>

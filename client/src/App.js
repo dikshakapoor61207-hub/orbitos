@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { apiRequest } from './utils/api';
-
 import Navbar from './components/Navbar';
 import Toast from './components/Toast';
 import AuthPage from './pages/AuthPage';
@@ -12,9 +11,9 @@ import FocusClock from './pages/FocusClock';
 import Presets from './pages/Presets';
 
 function ProtectedRoute({ children }) {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="loading-screen">Loading...</div>;
-  return user ? children : <Navigate to="/login" replace />;
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  return children;
 }
 
 function AppShell() {
@@ -27,19 +26,9 @@ function AppShell() {
     localStorage.setItem('orbitos_theme', theme);
   }, [theme]);
 
-  function toggleTheme() {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }
-
-  function showToast(msg) {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 4500);
-  }
-
-  // check reminders every 30 seconds
   useEffect(() => {
     if (!user) return;
-    async function checkReminders() {
+    const interval = setInterval(async () => {
       try {
         const list = await apiRequest('/reminders');
         const nowHHMM = new Date().toTimeString().slice(0, 5);
@@ -48,33 +37,61 @@ function AppShell() {
             if ('Notification' in window && Notification.permission === 'granted') {
               new Notification('OrbitOS Reminder', { body: r.title });
             }
-            showToast(`Reminder: ${r.title} (${r.remind_at})`);
+            setToastMsg(`Reminder: ${r.title} (${r.remind_at})`);
             apiRequest(`/reminders/${r.id}/trigger`, { method: 'PUT' }).catch(() => {});
           }
         });
-      } catch (e) {
-        // ignore network errors during background poll
-      }
-    }
-    const interval = setInterval(checkReminders, 30000);
+      } catch (e) {}
+    }, 30000);
+
     return () => clearInterval(interval);
   }, [user]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   return (
     <div className="app-root">
       {user && <Navbar theme={theme} onToggleTheme={toggleTheme} />}
-      <Toast message={toastMsg} onClose={() => setToastMsg('')} />
       <Routes>
         <Route
           path="/login"
           element={user ? <Navigate to="/dashboard" replace /> : <AuthPage theme={theme} onToggleTheme={toggleTheme} />}
         />
-        <Route path="/dashboard" element={<ProtectedRoute><Dashboard onNotify={showToast} /></ProtectedRoute>} />
-        <Route path="/timetable" element={<ProtectedRoute><Timetable onNotify={showToast} /></ProtectedRoute>} />
-        <Route path="/focus" element={<ProtectedRoute><FocusClock onNotify={showToast} /></ProtectedRoute>} />
-        <Route path="/presets" element={<ProtectedRoute><Presets onNotify={showToast} /></ProtectedRoute>} />
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute>
+              <Dashboard onNotify={setToastMsg} />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/timetable"
+          element={
+            <ProtectedRoute>
+              <Timetable onNotify={setToastMsg} />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/focus"
+          element={
+            <ProtectedRoute>
+              <FocusClock onNotify={setToastMsg} />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/presets"
+          element={
+            <ProtectedRoute>
+              <Presets onNotify={setToastMsg} />
+            </ProtectedRoute>
+          }
+        />
         <Route path="*" element={<Navigate to={user ? '/dashboard' : '/login'} replace />} />
       </Routes>
+      <Toast message={toastMsg} onClose={() => setToastMsg('')} />
     </div>
   );
 }

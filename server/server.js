@@ -1,13 +1,15 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
+
 require('./db');
 
 const authRoutes = require('./routes/auth');
 const timetableRoutes = require('./routes/timetable');
-const tasksRoutes = require('./routes/tasks');
-const remindersRoutes = require('./routes/reminders');
-const presetsRoutes = require('./routes/presets');
+const taskRoutes = require('./routes/tasks');
+const reminderRoutes = require('./routes/reminders');
+const presetRoutes = require('./routes/presets');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -17,18 +19,22 @@ app.use(express.json());
 
 app.use('/api/auth', authRoutes);
 app.use('/api/timetable', timetableRoutes);
-app.use('/api/tasks', tasksRoutes);
-app.use('/api/reminders', remindersRoutes);
-app.use('/api/presets', presetsRoutes);
+app.use('/api/tasks', taskRoutes);
+app.use('/api/reminders', reminderRoutes);
+app.use('/api/presets', presetRoutes);
 
-// Serve React frontend build in production
-if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.join(__dirname, '../client/build')));
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', app: 'OrbitOS' });
+});
+
+const clientBuildPath = path.join(__dirname, '..', 'client', 'build');
+if (process.env.NODE_ENV === 'production' || fs.existsSync(clientBuildPath)) {
+  app.use(express.static(clientBuildPath));
   app.get('*', (req, res) => {
-    res.sendFile(path.join(__dirname, '../client/build', 'index.html'));
+    res.sendFile(path.join(clientBuildPath, 'index.html'));
   });
 }
 
 app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`OrbitOS server running on port ${PORT}`);
 });

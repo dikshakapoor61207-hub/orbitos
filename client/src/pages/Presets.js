@@ -1,144 +1,125 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiRequest } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../utils/api';
 
 export default function Presets({ onNotify }) {
-  const { user, reloadUser } = useAuth();
+  const { user, updateUser } = useAuth();
   const navigate = useNavigate();
 
-  const [starter, setStarter] = useState([]);
-  const [custom, setCustom] = useState([]);
-  const [saveName, setSaveName] = useState('');
-  const [saveTagline, setSaveTagline] = useState('');
+  const [starterPresets, setStarterPresets] = useState([]);
+  const [customPresets, setCustomPresets] = useState([]);
+  const [presetName, setPresetName] = useState('');
+  const [presetTagline, setPresetTagline] = useState('');
 
-  async function loadPresets() {
+  const loadPresets = async () => {
     try {
       const data = await apiRequest('/presets');
-      setStarter(data.starter || []);
-      setCustom(data.custom || []);
+      setStarterPresets(data.starterPresets || []);
+      setCustomPresets(data.customPresets || []);
     } catch (err) {
-      console.error(err);
+      onNotify(err.message);
     }
-  }
+  };
 
   useEffect(() => {
     loadPresets();
   }, []);
 
-  async function handleApply(presetId, presetName) {
-    if (!window.confirm(`Apply "${presetName}"? This will replace your current timetable and goals.`)) {
-      return;
-    }
+  const handleApply = async (presetId) => {
     try {
-      await apiRequest('/presets/apply', {
+      const res = await apiRequest('/presets/apply', {
         method: 'POST',
-        body: JSON.stringify({ presetId })
+        body: { presetId },
       });
-      await reloadUser();
-      onNotify(`Applied preset: ${presetName}`);
+      updateUser({ active_preset: res.active_preset });
+      onNotify(`Applied routine: ${res.active_preset}`);
       navigate('/dashboard');
     } catch (err) {
       onNotify(err.message);
     }
-  }
+  };
 
-  async function handleSaveCurrent(e) {
+  const handleSaveCurrent = async (e) => {
     e.preventDefault();
-    if (!saveName.trim()) return;
+    if (!presetName.trim()) return;
     try {
       await apiRequest('/presets/save-current', {
         method: 'POST',
-        body: JSON.stringify({ name: saveName.trim(), tagline: saveTagline.trim() })
+        body: { name: presetName.trim(), tagline: presetTagline.trim() },
       });
-      setSaveName('');
-      setSaveTagline('');
+      setPresetName('');
+      setPresetTagline('');
       loadPresets();
-      onNotify('Preset saved');
+      onNotify('Saved current schedule as custom preset');
     } catch (err) {
       onNotify(err.message);
     }
-  }
+  };
 
-  async function handleDeleteCustom(dbId) {
-    await apiRequest(`/presets/custom/${dbId}`, { method: 'DELETE' });
-    loadPresets();
-  }
+  const renderCard = (p) => {
+    const isActive = user?.active_preset === p.name || user?.active_preset === p.id;
+    return (
+      <div key={p.id} className={`card preset-card ${isActive ? 'active-preset' : ''}`}>
+        <div>
+          <div className="preset-top">
+            <span className="preset-badge">{p.badge}</span>
+            {isActive && <span className="active-tag">Active</span>}
+          </div>
+          <h3>{p.name}</h3>
+          <p className="sub-muted">{p.tagline}</p>
+        </div>
+
+        <div>
+          <div className="preset-meta">
+            <span>{p.slots.length} Weekly Slots</span>
+            <span>{p.goals.length} Daily Goals</span>
+          </div>
+          <button className="btn btn-primary btn-full" onClick={() => handleApply(p.id)}>
+            Apply Preset
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="page-container">
-      <div className="page-top-bar">
+      <div className="page-header-row">
         <div>
-          <h1>Routine Presets</h1>
-          <p className="muted-text">
-            Switch your timetable and daily goals in one click, or save your current setup.
-          </p>
+          <h2>Routine Presets</h2>
+          <p>Switch your timetable and daily goals in one click, or save your current setup.</p>
         </div>
       </div>
 
-      <form onSubmit={handleSaveCurrent} className="card save-preset-bar">
-        <input
-          type="text"
-          placeholder="Preset name (e.g. Sem 3 Finals)"
-          value={saveName}
-          onChange={(e) => setSaveName(e.target.value)}
-          required
-        />
-        <input
-          type="text"
-          placeholder="Short description (optional)"
-          value={saveTagline}
-          onChange={(e) => setSaveTagline(e.target.value)}
-        />
-        <button type="submit" className="btn-primary">Save Preset</button>
-      </form>
-
-      <h2 className="section-label">Starter Presets</h2>
-      <div className="presets-grid">
-        {starter.map((p) => {
-          const isActive = user?.active_preset === p.id;
-          return (
-            <div key={p.id} className={`card preset-card ${isActive ? 'active-preset' : ''}`}>
-              <div className="preset-top">
-                <span className="preset-badge" style={{ background: p.color }}>{p.badge}</span>
-                {isActive && <span className="active-tag">Active</span>}
-              </div>
-              <h3>{p.name}</h3>
-              <p className="muted-text">{p.tagline}</p>
-              <div className="preset-meta">
-                <span>{p.slots.length} Weekly Slots</span>
-                <span>{p.goals.length} Daily Goals</span>
-              </div>
-              <button className="btn-primary" onClick={() => handleApply(p.id, p.name)}>
-                Apply Preset
-              </button>
-            </div>
-          );
-        })}
+      <div className="card">
+        <form onSubmit={handleSaveCurrent} className="preset-save-form">
+          <input
+            type="text"
+            placeholder="Preset name (e.g. Sem 3 Finals)"
+            value={presetName}
+            onChange={(e) => setPresetName(e.target.value)}
+            required
+          />
+          <input
+            type="text"
+            placeholder="Short description (optional)"
+            value={presetTagline}
+            onChange={(e) => setPresetTagline(e.target.value)}
+          />
+          <button type="submit" className="btn btn-primary">
+            Save Preset
+          </button>
+        </form>
       </div>
 
-      {custom.length > 0 && (
+      <h3 className="section-label">Starter Presets</h3>
+      <div className="presets-grid">{starterPresets.map(renderCard)}</div>
+
+      {customPresets.length > 0 && (
         <>
-          <h2 className="section-label">Saved Custom Presets</h2>
-          <div className="presets-grid">
-            {custom.map((p) => (
-              <div key={p.id} className="card preset-card">
-                <div className="preset-top">
-                  <span className="preset-badge" style={{ background: p.color }}>{p.badge}</span>
-                  <button className="btn-xs danger" onClick={() => handleDeleteCustom(p.dbId)}>Delete</button>
-                </div>
-                <h3>{p.name}</h3>
-                <p className="muted-text">{p.tagline}</p>
-                <div className="preset-meta">
-                  <span>{p.slots.length} Weekly Slots</span>
-                  <span>{p.goals.length} Daily Goals</span>
-                </div>
-                <button className="btn-primary" onClick={() => handleApply(p.id, p.name)}>
-                  Apply Preset
-                </button>
-              </div>
-            ))}
-          </div>
+          <h3 className="section-label">My Saved Presets</h3>
+          <div className="presets-grid">{customPresets.map(renderCard)}</div>
         </>
       )}
     </div>

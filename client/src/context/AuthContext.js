@@ -1,45 +1,40 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { apiRequest } from '../utils/api';
+import React, { createContext, useContext, useState } from 'react';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  async function reloadUser() {
-    const token = localStorage.getItem('orbitos_token');
-    if (!token) {
-      setLoading(false);
-      return;
-    }
+  const [user, setUser] = useState(() => {
     try {
-      const me = await apiRequest('/auth/me');
-      setUser(me);
-    } catch (err) {
-      localStorage.removeItem('orbitos_token');
-      setUser(null);
-    } finally {
-      setLoading(false);
+      const saved = localStorage.getItem('orbitos_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
     }
-  }
+  });
 
-  useEffect(() => {
-    reloadUser();
-  }, []);
-
-  function login(token, userData) {
+  const login = (token, userData) => {
     localStorage.setItem('orbitos_token', token);
+    localStorage.setItem('orbitos_user', JSON.stringify(userData));
     setUser(userData);
-  }
+  };
 
-  function logout() {
+  const logout = () => {
     localStorage.removeItem('orbitos_token');
+    localStorage.removeItem('orbitos_user');
     setUser(null);
-  }
+  };
+
+  const updateUser = (partial) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev, ...partial };
+      localStorage.setItem('orbitos_user', JSON.stringify(updated));
+      return updated;
+    });
+  };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, reloadUser }}>
+    <AuthContext.Provider value={{ user, login, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );
