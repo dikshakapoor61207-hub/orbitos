@@ -87,7 +87,7 @@ function setupTables() {
 }
 
 function seedDemoUser() {
-  const demoEmail = 'demo@orbitos.app';
+  const demoEmail = 'demo@orbitos.com';
   db.get('SELECT id FROM users WHERE email = ?', [demoEmail], (err, row) => {
     if (err || row) return;
 
