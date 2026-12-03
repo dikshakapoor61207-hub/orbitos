@@ -7,7 +7,7 @@ const { authenticateToken, JWT_SECRET } = require('../middleware/auth');
 
 const router = express.Router();
 
-// Strict validation: valid email format ending strictly in .com
+
 const COM_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.com$/;
 
 function applyStarterPresetToUser(userId, presetId, callback) {
@@ -31,7 +31,6 @@ function applyStarterPresetToUser(userId, presetId, callback) {
   });
 }
 
-// POST /api/auth/register — Creates account ONLY (does not auto-login)
 router.post('/register', (req, res) => {
   const rawName = (req.body.name || '').trim();
   const rawEmail = (req.body.email || '').trim();
@@ -50,7 +49,6 @@ router.post('/register', (req, res) => {
     return res.status(400).json({ error: 'Password must be at least 4 characters' });
   }
 
-  // Enforce unique username and exact case-sensitive email
   db.get(
     'SELECT id, name, email FROM users WHERE name = ? OR email = ?',
     [rawName, rawEmail],
@@ -83,7 +81,6 @@ router.post('/register', (req, res) => {
   );
 });
 
-// POST /api/auth/login — Strict case-sensitive email & .com check
 router.post('/login', (req, res) => {
   const rawEmail = (req.body.email || '').trim();
   const password = req.body.password || '';
@@ -117,7 +114,6 @@ router.post('/login', (req, res) => {
   });
 });
 
-// POST /api/auth/demo — Instant demo login (demo@orbitos.com)
 router.post('/demo', (req, res) => {
   db.get('SELECT * FROM users WHERE email = ?', ['demo@orbitos.com'], (err, user) => {
     if (err || !user) {
